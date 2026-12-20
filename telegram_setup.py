@@ -1,11 +1,61 @@
 from connection import telegram_proxy
 import os
+import secrets
+import tempfile
+from fastapi import HTTPException
 import asyncio
 from pathlib import Path
 from getpass import getpass
 from dotenv import load_dotenv, set_key
 from telethon import TelegramClient, utils
 from telethon.tl.types import Channel
+
+async def setup_bot(config):
+    from bot_api import Bot
+    token = getpass('Bot token (hidden): ').strip()
+    if not token:
+        return
+    bot = Bot(token)
+    try:
+        me = await bot.call('getMe')
+        print('Bot: @'+me['username'])
+        old = os.getenv('TELEGRAM_BOT_TOKEN')
+        if old and old.split(':')[0] != str(bot.id):
+            raise SystemExit('Use the original bot. File IDs are bot-specific.')
+        code = 'Storage-'+secrets.token_hex(5)
+        print('Post this exact text in your private channel after adding the bot as admin:',code)
+        link = input('Press Enter after posting, or paste a private post link (https://t.me/c/.../...): ').strip()
+        if link:
+            match = re.fullmatch(r'https://t\.me/c/([0-9]+)/[0-9]+',link)
+            if not match:
+                raise SystemExit('Invalid private channel post link')
+            channel = '-100'+match[1]
+        else:
+            updates = await bot.call('getUpdates',timeout=5,allowed_updates='["channel_post","my_chat_member"]')
+            channels = {str(post['chat']['id']) for item in updates
+                        if (post:=item.get('channel_post')) and post.get('text','').strip()==code}
+            if len(channels)!=1:
+                raise SystemExit('No unique channel found. Retry with a private post link.')
+            channel = channels.pop()
+        if os.getenv('TELEGRAM_CHANNEL_ID') not in (None,'',channel):
+            raise SystemExit('Use the original archive channel.')
+        chat = await bot.private_channel(channel)
+        title = ''.join(c for c in chat['title'] if c.isprintable())
+        print('Channel:',title,channel)
+        if input('Confirm this channel? [y/N] ').strip().lower()!='y':
+            return
+        path = Path(config)
+        with tempfile.TemporaryDirectory(dir=path.parent) as temp:
+            draft = Path(temp)/'settings'
+            draft.write_bytes(path.read_bytes() if path.exists() else b'')
+            for k,v in [('TELEGRAM_BOT_TOKEN',token),('TELEGRAM_CHANNEL_ID',channel),('TELEGRAM_MODE','bot')]:
+                set_key(str(draft),k,v)
+            draft.chmod(0o600)
+            draft.replace(path)
+        print('Bot connected. You can delete the verification post.')
+    finally:
+        await bot.http.aclose()
+
 
 async def main():
     os.umask(0o077)
@@ -14,6 +64,15 @@ async def main():
     load_dotenv(config, interpolate=False)
     directory = Path(os.getenv('DATA_DIR','data'))
     directory.mkdir(exist_ok=True, parents=True, mode=0o700)
+    mode = input('Telegram [1 Bot / 2 Personal / Enter Skip]: ').strip()
+    if mode == '1':
+        try:
+            await setup_bot(config)
+        except HTTPException as error:
+            raise SystemExit(error.detail) from None
+        return
+    if mode != '2':
+        return
     def ask(key, prompt):
         return os.getenv(key) or getpass(prompt).strip()
     app_id = int(ask('TELEGRAM_API_ID','API ID: '))
@@ -32,7 +91,9 @@ async def main():
         choice = input('Private channel ID from list: ').strip()
         if choice not in choices:
             raise SystemExit('Choose a private channel with posting rights')
-        for k,v in [('TELEGRAM_API_ID',str(app_id)),('TELEGRAM_API_HASH',secret),('TELEGRAM_CHANNEL_ID',choice)]:
+        if os.getenv('TELEGRAM_CHANNEL_ID') not in (None,'',choice):
+            raise SystemExit('Use the original archive channel.')
+        for k,v in [('TELEGRAM_MODE','personal'),('TELEGRAM_API_ID',str(app_id)),('TELEGRAM_API_HASH',secret),('TELEGRAM_CHANNEL_ID',choice)]:
             set_key(config,k,v)
         print('Configured:',choices[choice])
     finally:

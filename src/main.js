@@ -62,7 +62,7 @@ function render(){
  if(page===3)body='<p>درخواست‌های این نشست · وضعیت نهایی را در دانلودهای مرورگر ببین.</p>'+downloads.map(id=>active().find(f=>f.id===id)).filter(Boolean).map(fileRow).join('')
  if(page===4)body=active().filter(f=>f.favorite).map(fileRow).join('')||empty('با ستاره کنار فایل، آن را به منتخب‌ها اضافه کن')
  if(page===5)body='<p>فایل‌های این بخش در کانال تلگرام باقی می‌مانند.</p>'+store.files.filter(f=>f.trash).map(fileRow).join('')
- if(page===6)body=`<section class="card"><h2>کانال تلگرام</h2><p>${store.configured?'نشست تنظیم شده · '+esc(store.channel):'متصل نیست · روی سرور دستور زیر را اجرا کن و سپس سرویس را دوباره راه‌اندازی کن.'}</p>${store.configured?B('recover()','بازیابی فهرست از کانال','refresh-cw','outline'):'<pre dir="ltr">python telegram_setup.py</pre>'}<hr><p>نام و مسیر پوشه در توضیح هر پیام ثبت می‌شود. کلیدها و نشست فقط روی سرور نگهداری می‌شوند.</p>${B('logout()','خروج از حساب','log-out','outline')}</section>`
+ if(page===6)body=`<section class="card"><h2>کانال تلگرام</h2><p>${store.configured?(store.bot?'ربات · ':'حساب شخصی · ')+esc(store.channel):'متصل نیست · روی سرور دستور زیر را اجرا کن و سپس سرویس را دوباره راه‌اندازی کن.'}</p>${store.configured?store.bot?'<p>فایل‌های بزرگ در بخش‌های حداکثر ۱۸ مگابایتی ذخیره و هنگام دانلود از سایت یکپارچه می‌شوند. برای بازیابی فهرست، نسخهٔ پشتیبان سرور را نگه دار.</p>':B('recover()','بازیابی فهرست از کانال','refresh-cw','outline'):`<pre dir="ltr">${document.documentElement.hasAttribute('data-hub')?'sudo zhivar telegram':'python telegram_setup.py'}</pre>`}<hr><p>نام و مسیر پوشه در توضیح هر پیام ثبت می‌شود. کلیدها و نشست فقط روی سرور نگهداری می‌شوند.</p>${B('logout()','خروج از حساب','log-out','outline')}</section>`
  $('view').innerHTML=(page?title:'')+body
  progress()
 }

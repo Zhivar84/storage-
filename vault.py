@@ -13,14 +13,19 @@ from telethon import TelegramClient, errors
 from connection import telegram_proxy
 from telethon.tl.types import Channel
 
-client = peer = None
+client = peer = bot = None
+bot_mode = os.getenv('TELEGRAM_MODE')=='bot'
 lock = asyncio.Lock()
 part_size = min(1900, max(1, int(os.getenv('PART_MB') or '1900'))) * 1024**2
+if bot_mode:
+    part_size = min(part_size,18*1024**2)
 prefix = '#Storage_v1\n'
 channel = os.getenv('TELEGRAM_CHANNEL_ID')
 
 
 async def close():
+    if bot:
+        await bot.http.aclose()
     if client:
         await client.disconnect()
 
@@ -53,6 +58,8 @@ def install(app, require, data, read, write, limited):
     tmp = data/'parts'
     tmp.mkdir(exist_ok=True,mode=0o700)
     configured = bool(channel and os.getenv('TELEGRAM_API_ID') and os.getenv('TELEGRAM_API_HASH') and (data/'telegram.session').exists())
+    if bot_mode:
+        configured = bool(channel and os.getenv('TELEGRAM_BOT_TOKEN'))
     def state():
         snapshot = read()
         info = snapshot['data'] or {'files':{},'folders':[],'channel':channel}
@@ -62,9 +69,14 @@ def install(app, require, data, read, write, limited):
         return snapshot['version'],info
 
     async def connect():
-        global client,peer
+        global client,peer,bot
         if not configured:
             raise HTTPException(503,'ابتدا تلگرام را روی سرور تنظیم کن')
+        if bot_mode:
+            if bot is None:
+                from bot_api import Bot
+                bot = Bot(os.environ['TELEGRAM_BOT_TOKEN'])
+            return
         if not client:
             client = TelegramClient(str(data/'telegram'),int(os.environ['TELEGRAM_API_ID']),
                                     os.environ['TELEGRAM_API_HASH'], proxy=telegram_proxy(), flood_sleep_threshold=0)
@@ -77,6 +89,10 @@ def install(app, require, data, read, write, limited):
             if not isinstance(dest,Channel) or not dest.broadcast or dest.username:
                 raise HTTPException(403,'کانال خصوصی لازم است')
             peer = dest
+
+    def check_mode(f):
+        if (f.get('mode')=='bot') != bot_mode:
+            raise HTTPException(409,'برای این فایل روش اتصال قبلی را انتخاب کن')
 
     def get(info,uid):
         f = info['files'].get(uid)
@@ -98,8 +114,8 @@ def install(app, require, data, read, write, limited):
     @router.get('/files')
     def listing():
         revision,info=state()
-        return {'revision':revision,'configured':configured,'folders':info['folders'],'files':[
-            dict(f,offset=f['size'] if f['ready'] else offset(f)) for f in info['files'].values()
+        return {'bot':bot_mode,'revision':revision,'configured':configured,'folders':info['folders'],'files':[
+            dict(f,parts=[{'message':p['message'],'bytes':p['bytes']} for p in f['parts']],offset=f['size'] if f['ready'] else offset(f)) for f in info['files'].values()
         ],'channel':channel if configured else None}
 
     @router.post('/folder')
@@ -118,8 +134,10 @@ def install(app, require, data, read, write, limited):
             v,info=state()
             if type(x.get('size'))!=int or not 0<x['size']<=part_size*1000:
                 raise HTTPException(422,'اندازه فایل نامعتبر است')
+            if bot_mode:
+                await bot.private_channel(channel)
             uid=uuid.uuid4().hex
-            f=dict(id=uid,path=folder(x.get('path','')),name=valid_name(x.get('name')),
+            f=dict(id=uid,mode='bot' if bot_mode else 'personal',path=folder(x.get('path','')),name=valid_name(x.get('name')),
                    size=x['size'],created=int(time.time()),parts=[],ready=False,
                    original=valid_name(x.get('original',x.get('name'))),modified=x.get('modified'),
                    favorite=False,trash=False,partSize=part_size,count=(x['size']+part_size-1)//part_size)
@@ -135,6 +153,7 @@ def install(app, require, data, read, write, limited):
         async with lock:
             v,info=state()
             f=get(info,uid)
+            check_mode(f)
             if f['ready'] or offset(f)!=start:
                 raise HTTPException(409,'وضعیت آپلود را تازه کن')
             await connect()
@@ -150,12 +169,15 @@ def install(app, require, data, read, write, limited):
             if path.stat().st_size==size:
                 n=len(f['parts'])+1
                 name=f['name'] if f['count']==1 else f['name']+f'.part{n:04d}'
-                uploaded=await client.upload_file(str(path),file_name=name)
-                msg=await client.send_file(peer,uploaded,force_document=True,
-                    caption=caption(f,n),parse_mode=None)
-                if not msg.document or msg.document.size!=size:
-                    raise HTTPException(502,'تلگرام اندازه فایل را تأیید نکرد')
-                f['parts'].append({'message':msg.id,'bytes':size})
+                if bot_mode:
+                    f['parts'].append(await bot.send(channel,path,name,caption(f,n),size))
+                else:
+                    uploaded=await client.upload_file(str(path),file_name=name)
+                    msg=await client.send_file(peer,uploaded,force_document=True,
+                        caption=caption(f,n),parse_mode=None)
+                    if not msg.document or msg.document.size!=size:
+                        raise HTTPException(502,'تلگرام اندازه فایل را تأیید نکرد')
+                    f['parts'].append({'message':msg.id,'bytes':size})
                 f['ready']=done+size==f['size']
                 write(v,info)
                 path.unlink(missing_ok=True)
@@ -171,11 +193,15 @@ def install(app, require, data, read, write, limited):
                 if k in x:
                     f[k]=bool(x[k])
             if 'name' in x or 'path' in x:
+                check_mode(f)
                 f['name']=valid_name(x.get('name',f['name']))
                 f['path']=folder(x.get('path',f['path']))
                 include(info,f['path'])
                 await connect()
                 for n,p in enumerate(f['parts'],1):
+                    if bot_mode:
+                        await bot.call('editMessageCaption',chat_id=channel,message_id=p['message'],caption=caption(f,n))
+                        continue
                     try:
                         await client.edit_message(peer,p['message'],caption(f,n),parse_mode=None)
                     except errors.MessageNotModifiedError:
@@ -191,7 +217,12 @@ def install(app, require, data, read, write, limited):
                 raise HTTPException(409)
             if f['parts']:
                 await connect()
-                await client.delete_messages(peer,[p['message'] for p in f['parts']])
+                check_mode(f)
+                if bot_mode:
+                    for part in f['parts']:
+                        await bot.call('deleteMessage',chat_id=channel,message_id=part['message'])
+                else:
+                    await client.delete_messages(peer,[p['message'] for p in f['parts']])
             for path in tmp.glob(uid+'-*'):
                 path.unlink(missing_ok=True)
             del info['files'][uid]
@@ -201,6 +232,7 @@ def install(app, require, data, read, write, limited):
     async def download(uid:str,req:Request):
         _,info=state()
         f=get(info,uid)
+        check_mode(f)
         if not f['ready']:
             raise HTTPException(409)
         async with lock:
@@ -224,6 +256,11 @@ def install(app, require, data, read, write, limited):
             for part in f['parts']:
                 end=base+part['bytes']
                 if end>first and last>=base:
+                    if bot_mode:
+                        async for piece in bot.read(part,max(first-base,0),min(last+1,end)-max(first,base)):
+                            yield piece
+                        base=end
+                        continue
                     msg=await client.get_messages(peer,ids=part['message'])
                     if not msg or not msg.document or msg.document.size!=part['bytes']:
                         raise RuntimeError('Missing Telegram file')
@@ -243,6 +280,8 @@ def install(app, require, data, read, write, limited):
 
     @router.post('/recover')
     async def recover():
+        if bot_mode:
+            raise HTTPException(409,'ربات به تاریخچه کانال دسترسی ندارد، از نسخه پشتیبان استفاده کن')
         async with lock:
             await connect()
             v,info=state()
