@@ -128,9 +128,9 @@ else refresh()
 if(document.documentElement.hasAttribute('data-hub')){
  window.hubBusy=()=>running||modal.open
  window.hubSync=async revision=>{
-   if(window.hubBusy()||revision===store.revision||document.activeElement?.matches('input'))return
+   if(window.hubBusy()||(revision===store.revision&&store.configured&&page!==6)||document.activeElement?.matches('input'))return
    const next=await api('files')
-   if(window.hubBusy()||document.activeElement?.matches('input')||next.revision<=store.revision)return
+   if(window.hubBusy()||document.activeElement?.matches('input')||next.revision<store.revision||(next.revision===store.revision&&next.configured===store.configured&&next.bot===store.bot&&next.channel===store.channel))return
    store=next
    store.files.sort((a,b)=>b.created-a.created)
    render()

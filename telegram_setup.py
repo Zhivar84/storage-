@@ -7,12 +7,25 @@ from fastapi import HTTPException
 import asyncio
 from pathlib import Path
 from getpass import getpass
-from dotenv import load_dotenv, set_key
+from dotenv import dotenv_values, load_dotenv, set_key
 from telethon import TelegramClient, utils
 from telethon.tl.types import Channel
 
 async def setup_bot(config):
     from bot_api import Bot
+    saved = dotenv_values(config, interpolate=False)
+    token = saved.get('TELEGRAM_BOT_TOKEN')
+    channel = saved.get('TELEGRAM_CHANNEL_ID')
+    if token and channel and saved.get('TELEGRAM_MODE')=='bot':
+        if input('Saved bot found. Verify and keep it? [Y/n] ').strip().lower() in ('','y','yes'):
+            bot = Bot(token)
+            try:
+                me = await bot.call('getMe')
+                await bot.private_channel(channel)
+                print('Bot settings verified:', '@'+me['username'], channel)
+                return
+            finally:
+                await bot.http.aclose()
     token = getpass('Bot token (hidden): ').strip()
     if not token:
         return
@@ -51,8 +64,14 @@ async def setup_bot(config):
         chat = await bot.private_channel(channel)
         title = ''.join(c for c in chat['title'] if c.isprintable())
         print('Channel:',title,channel)
-        if input('Confirm this channel? [y/N] ').strip().lower()!='y':
-            return
+        while True:
+            answer = input('Save this channel? [y/n] ').strip().lower()
+            if answer in ('y','yes','بله'):
+                break
+            if answer in ('n','no','خیر'):
+                print('Cancelled. No changes saved.')
+                return
+            print('Type y to save or n to cancel.')
         path = Path(config)
         with tempfile.TemporaryDirectory(dir=path.parent) as temp:
             draft = Path(temp)/'settings'
@@ -61,7 +80,10 @@ async def setup_bot(config):
                 set_key(str(draft),k,v)
             draft.chmod(0o600)
             draft.replace(path)
-        print('Bot connected. You can delete the verification post.')
+        stored = dotenv_values(path, interpolate=False)
+        if (stored.get('TELEGRAM_BOT_TOKEN'),stored.get('TELEGRAM_CHANNEL_ID'),stored.get('TELEGRAM_MODE')) != (token,channel,'bot'):
+            raise SystemExit('Could not verify the saved Telegram settings.')
+        print('Bot settings saved and verified. You can delete the verification post.')
     finally:
         await bot.http.aclose()
 

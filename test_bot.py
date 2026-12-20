@@ -15,8 +15,9 @@ TOKEN='123456:'+'x'*35
 class BotTests(unittest.TestCase):
     def test_isolated_bot(self):
         with tempfile.TemporaryDirectory() as folder:
-            env=dict(os.environ,DATA_DIR=folder,TELEGRAM_MODE='bot',TELEGRAM_BOT_TOKEN=TOKEN,
-                     TELEGRAM_CHANNEL_ID='-100123',HUB_KEY='x'*40,PUBLIC_ORIGIN='https://example.test',
+            path=Path(folder)/'telegram.env'
+            path.write_text(f"TELEGRAM_MODE='bot'\nTELEGRAM_CHANNEL_ID='-100123'\nTELEGRAM_BOT_TOKEN='{TOKEN}'\n")
+            env=dict(os.environ,DATA_DIR=folder,TELEGRAM_ENV=str(path),HUB_KEY='x'*40,PUBLIC_ORIGIN='https://example.test',
                      DATABASE_URL='',PART_MB='1')
             subprocess.run([sys.executable,__file__],env=env,check=True)
 
@@ -39,12 +40,16 @@ class BotTests(unittest.TestCase):
         from dotenv import dotenv_values
         with tempfile.TemporaryDirectory() as folder:
             path=Path(folder)/'telegram.env'
-            with patch('telegram_setup.getpass',return_value=TOKEN),patch('telegram_setup.secrets.token_hex',return_value='abc'),patch('builtins.input',side_effect=['','y']),patch('bot_api.Bot.call',side_effect=[
+            with patch('telegram_setup.getpass',return_value=TOKEN),patch('telegram_setup.secrets.token_hex',return_value='abc'),patch('builtins.input',side_effect=['','','yes']),patch('bot_api.Bot.call',side_effect=[
                 {'username':'example_bot'},[{'channel_post':{'text':'Storage-abc','chat':{'id':-100123}}}],
                 {'type':'channel','title':'Example'},{'can_post_messages':True}]):
                 asyncio.run(telegram_setup.setup_bot(path))
             assert dotenv_values(path)['TELEGRAM_MODE']=='bot'
             assert path.stat().st_mode & 0o777==0o600
+            with patch('telegram_setup.getpass') as secret,patch('builtins.input',return_value=''),patch('bot_api.Bot.call',side_effect=[
+                {'username':'example_bot'},{'type':'channel','title':'Example'},{'can_post_messages':True}]):
+                asyncio.run(telegram_setup.setup_bot(path))
+                secret.assert_not_called()
 
 
 if __name__=='__main__':
@@ -73,6 +78,9 @@ if __name__=='__main__':
         return httpx.Response(200,json={'ok':True,'result':result})
 
     with TestClient(server.app,headers={'X-App':'Storage','X-Hub-Key':'x'*40}) as c:
+        status=c.get('/api/files').json()
+        assert status['configured'] and status['bot'] and status['channel']=='-100123'
+        assert TOKEN not in str(status)
         with patch('bot_api.httpx.AsyncClient',return_value=httpx.AsyncClient(transport=httpx.MockTransport(telegram))):
             vault.bot=Bot(TOKEN)
         raw=b'a'*1048576+b'end'
