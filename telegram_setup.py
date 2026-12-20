@@ -1,5 +1,6 @@
 from connection import telegram_proxy
 import os
+import re
 import secrets
 import tempfile
 from fastapi import HTTPException
@@ -24,19 +25,27 @@ async def setup_bot(config):
             raise SystemExit('Use the original bot. File IDs are bot-specific.')
         code = 'Storage-'+secrets.token_hex(5)
         print('Post this exact text in your private channel after adding the bot as admin:',code)
-        link = input('Press Enter after posting, or paste a private post link (https://t.me/c/.../...): ').strip()
-        if link:
-            match = re.fullmatch(r'https://t\.me/c/([0-9]+)/[0-9]+',link)
-            if not match:
-                raise SystemExit('Invalid private channel post link')
-            channel = '-100'+match[1]
-        else:
+        while True:
+            link = input('After posting in Telegram press Enter here, paste a private post link, or q to cancel: ').strip()
+            if link.lower()=='q':
+                return
+            if link.startswith('Storage-'):
+                print('Send this code in your Telegram channel, then press Enter here without typing:',code)
+                continue
+            if link:
+                match = re.fullmatch(r'https://t\.me/c/([0-9]+)/[0-9]+(?:\?[^\s]*)?',link)
+                if not match:
+                    print('Use Copy Post Link in Telegram (https://t.me/c/.../...).')
+                    continue
+                channel = '-100'+match[1]
+                break
             updates = await bot.call('getUpdates',timeout=5,allowed_updates='["channel_post","my_chat_member"]')
             channels = {str(post['chat']['id']) for item in updates
                         if (post:=item.get('channel_post')) and post.get('text','').strip()==code}
-            if len(channels)!=1:
-                raise SystemExit('No unique channel found. Retry with a private post link.')
-            channel = channels.pop()
+            if len(channels)==1:
+                channel = channels.pop()
+                break
+            print('No unique channel found. Copy the private post link from Telegram and paste it here.')
         if os.getenv('TELEGRAM_CHANNEL_ID') not in (None,'',channel):
             raise SystemExit('Use the original archive channel.')
         chat = await bot.private_channel(channel)

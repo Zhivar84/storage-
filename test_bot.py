@@ -20,6 +20,19 @@ class BotTests(unittest.TestCase):
                      DATABASE_URL='',PART_MB='1')
             subprocess.run([sys.executable,__file__],env=env,check=True)
 
+    def test_post_link_retry(self):
+        import asyncio
+        import telegram_setup
+        from dotenv import dotenv_values
+        with tempfile.TemporaryDirectory() as folder:
+            path=Path(folder)/'telegram.env'
+            answers=['Storage-abc','invalid','','https://t.me/c/123/9','y']
+            with patch('telegram_setup.getpass',return_value=TOKEN) as secret, patch('telegram_setup.secrets.token_hex',return_value='abc'), patch('builtins.input',side_effect=answers), patch('bot_api.Bot.call',side_effect=[
+                {'username':'example_bot'},[],{'type':'channel','title':'Example'},{'can_post_messages':True}]):
+                asyncio.run(telegram_setup.setup_bot(path))
+            secret.assert_called_once()
+            self.assertEqual(dotenv_values(path)['TELEGRAM_CHANNEL_ID'],'-100123')
+
     def test_setup(self):
         import asyncio
         import telegram_setup
