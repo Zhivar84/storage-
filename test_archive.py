@@ -62,7 +62,7 @@ class Archive(unittest.TestCase):
                 self.assertEqual(c.post('/api/login',content='offline test only').status_code,204)
                 with patch.object(vault,'client',FakeTelegram()), patch.object(vault,'peer',object()):
                     raw = b'a' * 1048576 + b'xyz'
-                    body = dict(name='report.pdf',path='اسناد/سال',size=len(raw))
+                    body = dict(name='report.pdf',path='اسناد/سال',title='نسخه ۲',description='خط اول\nخط دوم',tags='تهران, #سفر',size=len(raw))
                     result = c.post('/api/upload',json=body)
                     self.assertEqual(result.status_code,200,result.text)
                     uid=result.json()['id']
@@ -81,7 +81,11 @@ class Archive(unittest.TestCase):
                     self.assertEqual(c.get(download,headers={'Range':'bytes=1048575-1048577'}).content,b'axy')
                     server.write_state(server.read_state()['version'],None)
                     self.assertEqual(c.post('/api/recover').json()['added'],1)
-                    self.assertEqual(c.get('/api/files').json()['files'][0]['name'],'new.pdf')
+                    restored=c.get('/api/files').json()['files'][0]
+                    self.assertEqual(restored['name'],'new.pdf')
+                    self.assertEqual(restored['title'],'نسخه ۲')
+                    self.assertEqual(restored['description'],'خط اول\nخط دوم')
+                    self.assertEqual(restored['tags'],'#تهران #سفر')
                     self.assertEqual(c.get(download).content,raw)
 
 

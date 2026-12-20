@@ -38,7 +38,7 @@ function folders(){
 }
 function fileRow(f){
  let i=store.files.indexOf(f)
- return `<div class="line"><i class="symbol" style="--c:#95caff">${I(icon(f.name))}</i><span dir="auto">${esc(f.name)}<small dir="rtl">${size(f.size)} · ${esc(f.path||'خانه')} · ${new Date(f.created*1000).toLocaleDateString('fa-IR')}</small></span>${f.trash?B('patch('+i+',{trash:false})','بازیابی','undo-2'):flex(B('patch('+i+',{favorite:'+!f.favorite+'})','','star',f.favorite?'fav':'','منتخب'),B('getFile('+i+')','','download','','دانلود'),B('details('+i+')','','ellipsis','','جزئیات'))}</div>`
+ return `<div class="line"><i class="symbol" style="--c:#95caff">${I(icon(f.name))}</i><span dir="auto">${esc(f.title||f.name)}<small dir="rtl">${f.title?esc(f.name)+" · ":""}${size(f.size)} · ${esc(f.path||'خانه')} · ${new Date(f.created*1000).toLocaleDateString('fa-IR')}</small></span>${f.trash?B('patch('+i+',{trash:false})','بازیابی','undo-2'):flex(B('patch('+i+',{favorite:'+!f.favorite+'})','','star',f.favorite?'fav':'','منتخب'),B('getFile('+i+')','','download','','دانلود'),B('details('+i+')','','ellipsis','','جزئیات'))}</div>`
 }
 function overview(){
  let files=active()
@@ -47,7 +47,7 @@ function overview(){
 }
 const dropZone=()=>B('choose()','برای انتخاب فایل کلیک کن یا فایل رو اینجا رها کن','cloud-upload','drop')
 function listing(){
- let list=active().filter(f=>query?(f.name+' '+f.path).toLowerCase().includes(query.toLowerCase()):f.path===path)
+ let list=active().filter(f=>query?[f.name,f.path,f.title,f.description,f.tags].join(' ').toLowerCase().includes(query.toLowerCase()):f.path===path)
  return (query?'':folders())+(list.map(fileRow).join('')||(query?empty('چیزی پیدا نشد'):dropZone()))
 }
 function render(){
@@ -57,7 +57,7 @@ function render(){
  let title=row('<h1>'+labels[page]+'</h1>',page===1?flex(B('choose()','آپلود','plus','primary'),B('newFolder()','','folder-plus','glass','پوشه جدید')):B('refresh()','','refresh-cw','glass','تازه‌سازی'))
  let body
  if(page===0)body=overview()
- if(page===1)body=`<div class="tools">${B("go(1)",'همه فایل‌ها','folders','outline')}${path?B('parentFolder()',esc(path),'chevron-right','glass'):''}</div><input id="q" value="${esc(query)}" placeholder="جستجو در همه پوشه‌ها" oninput="query=this.value;$('items').innerHTML=listing()"><div id="items">${listing()}</div>`
+ if(page===1)body=`<div class="tools">${B("go(1)",'همه فایل‌ها','folders','outline')}${path?B('parentFolder()',esc(path),'chevron-right','glass'):''}</div><input id="q" value="${esc(query)}" placeholder="جستجو در نام، پوشه، توضیحات و هشتگ‌ها" oninput="query=this.value;$('items').innerHTML=listing()"><div id="items">${listing()}</div>`
  if(page===2)body=dropZone()+'<div id="progress"></div>'+store.files.filter(f=>!f.ready&&!queue.some(x=>x.uid===f.id)).map(f=>`<div class="line"><span>${esc(f.name)}<small>${size(f.offset)} از ${size(f.size)}</small></span>${B('resume('+store.files.indexOf(f)+')','ادامه','play')}${B('cancelUpload('+store.files.indexOf(f)+')','','trash-2','','لغو آپلود')}</div>`).join('')
  if(page===3)body='<p>درخواست‌های این نشست · وضعیت نهایی را در دانلودهای مرورگر ببین.</p>'+downloads.map(id=>active().find(f=>f.id===id)).filter(Boolean).map(fileRow).join('')
  if(page===4)body=active().filter(f=>f.favorite).map(fileRow).join('')||empty('با ستاره کنار فایل، آن را به منتخب‌ها اضافه کن')
@@ -75,17 +75,29 @@ function newFolder(){form('پوشه جدید',`<label>مسیر پوشه<input re
 function details(i){
  let f=store.files[i]
  let links=!store.channel?'':f.parts.map((x,j)=>`<a href="https://t.me/c/${store.channel.slice(4)}/${x.message}" target="_blank" rel="noopener noreferrer">تلگرام ${f.parts.length>1?fa(j+1):''}</a>`).join(' ')
- form('جزئیات فایل',`<label>نام فایل<input required name="name" value="${esc(f.name)}"></label><label>مسیر پوشه<input name="path" list="paths" value="${esc(f.path)}"></label><datalist id="paths">${store.folders.map(p=>`<option value="${esc(p)}"></option>`).join('')}</datalist>${row('<div>'+links+'</div>',B('patch('+i+',{trash:true})','زباله‌دان','trash-2','danger'))}`,x=>patch(i,x))
+ form('جزئیات فایل',`<label>نام فایل<input required name="name" value="${esc(f.name)}"></label><label>مسیر پوشه<input name="path" list="paths" value="${esc(f.path)}"></label><datalist id="paths">${store.folders.map(p=>`<option value="${esc(p)}"></option>`).join('')}</datalist>${captionFields(f)}${row('<div>'+links+'</div>',B('patch('+i+',{trash:true})','زباله‌دان','trash-2','danger'))}`,x=>patch(i,x))
+}
+function captionFields(f={},key=''){
+ return `<div class="captionFields">
+ <label>عنوان پست<input name="${key}title" dir="auto" maxlength="160" placeholder="مثلاً گزارش سفر شمال" value="${esc(f.title||'')}"></label>
+ <label>توضیحات<textarea name="${key}description" dir="auto" rows="3" maxlength="1024" placeholder="چیزی دربارهٔ این فایل بنویس…">${esc(f.description||'')}</textarea></label>
+ <label>هشتگ‌ها<input name="${key}tags" dir="auto" maxlength="1024" placeholder="#سفر #تابستان" value="${esc(f.tags||'')}"></label>
+ <small>این سه فیلد اختیاری‌اند. هشتگ‌ها را با فاصله یا ویرگول جدا کن.</small></div>`
 }
 function add(files){
  if(!store.configured)return choose()
  const chosen=Array.from(files)
  if(!chosen.length)return
  const dest=page===1?path:''
- const single=chosen.length===1
- form('آپلود به تلگرام', (single?('<label>نام فایل<input required name="name" value="'+esc(chosen[0].name)+'"></label>'):'<p>'+fa(chosen.length)+' فایل با نام اصلی</p>')+
-   '<label>پوشه مقصد<input name="path" value="'+esc(dest)+'" list="folders" placeholder="خانه"></label><datalist id="folders">'+store.folders.map(p=>'<option value="'+esc(p)+'"></option>').join('')+'</datalist>',async x=>{
-   for(const file of chosen)queue.push({file,path:x.path,name:single?x.name:file.name})
+ const entries=chosen.map((file,i)=>{
+   const key=i+'-'
+   const fields=`<label>نام فایل<input required dir="auto" name="${key}name" value="${esc(file.name)}"></label>`+captionFields({},key)
+   return chosen.length===1?fields:`<details class="fileCaption" ${i?'':'open'}><summary>${esc(file.name)}</summary>${fields}</details>`
+ }).join('')
+ form('آپلود به تلگرام',`<label>پوشه مقصد<input name="path" value="${esc(dest)}" list="folders" placeholder="خانه"></label>
+ <datalist id="folders">${store.folders.map(p=>`<option value="${esc(p)}"></option>`).join('')}</datalist>${entries}`,async x=>{
+   const pending=chosen.map((file,i)=>({file,path:x.path,name:x[i+'-name'],title:x[i+'-title'],description:x[i+'-description'],tags:x[i+'-tags']}))
+   queue.push(...pending)
    go(2);run()
  })
  $('edit').querySelector('.primary').textContent='شروع آپلود'
@@ -97,7 +109,7 @@ async function run(){
  while(queue.length){
   let q=queue[0]
   try{
-   if(!q.uid){let f=await api('upload','POST',{name:q.name,path:q.path,size:q.file.size,original:q.file.name,modified:q.file.lastModified});q.uid=f.id;q.offset=0;q.partSize=f.partSize}
+   if(!q.uid){let f=await api('upload','POST',{name:q.name,path:q.path,title:q.title,description:q.description,tags:q.tags,size:q.file.size,original:q.file.name,modified:q.file.lastModified});q.uid=f.id;q.offset=0;q.partSize=f.partSize}
    let done=false
    while(!done){
     let end=Math.min(q.file.size,q.offset+4194304,q.offset+q.partSize-q.offset%q.partSize)

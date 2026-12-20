@@ -192,3 +192,12 @@ select,option{background:#172135}
 .shelf button{padding:18px 10px;justify-content:start}.shelf svg{color:#ecc888;fill:#ecc88830}
 .line span{text-align:start}.line .flex{gap:2px}.fav svg{fill:#ffcb6d;color:#ffcb6d}a{color:#8acaff}
 progress{width:100%;accent-color:var(--accent)}.hero bdi{direction:ltr}
+
+#edit label{display:block;font-size:14px}
+#edit input,#edit textarea{margin:5px 0 12px;font-size:16px}
+#edit textarea{resize:vertical;min-height:84px;line-height:1.6}
+.captionFields{border-top:1px solid var(--line);padding-top:14px;margin:12px 0}
+.captionFields small{display:block;color:#b3c3dc;line-height:1.8}
+.fileCaption summary{cursor:pointer;padding:12px 0;overflow-wrap:anywhere}
+.fileCaption{border-bottom:1px solid var(--line)}
+#edit>.primary{width:100%}

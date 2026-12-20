@@ -63,6 +63,9 @@ if __name__=='__main__':
         elif method=='getChatMember':
             result={'can_post_messages':True}
         elif method=='sendDocument':
+            assert 'عنوان\ntest.bin · بخش'.encode() in req.content
+            assert 'توضیح\n\n#سفر #تابستان'.encode() in req.content
+            assert b'#Storage_v1' not in req.content
             data=req.content.split(b'application/octet-stream\r\n\r\n')[1].split(b'\r\n--')[0]
             pieces.append(data)
             result={'message_id':len(pieces),'document':{'file_size':len(data),'file_id':str(len(pieces))}}
@@ -72,6 +75,8 @@ if __name__=='__main__':
         elif method.isdigit():
             return httpx.Response(200,content=pieces[int(method)-1])
         elif method=='editMessageCaption':
+            from urllib.parse import parse_qs
+            assert parse_qs(req.content.decode())['caption'][0].endswith('تازه\n\n#گزارش')
             result=True
         else:
             raise AssertionError(method)
@@ -84,12 +89,14 @@ if __name__=='__main__':
         with patch('bot_api.httpx.AsyncClient',return_value=httpx.AsyncClient(transport=httpx.MockTransport(telegram))):
             vault.bot=Bot(TOKEN)
         raw=b'a'*1048576+b'end'
-        uid=c.post('/api/upload',json={'name':'test.bin','size':len(raw)}).json()['id']
+        body=dict(name='test.bin',size=len(raw),title='عنوان',description='توضیح',tags='سفر، #تابستان سفر')
+        assert c.post('/api/upload',json=dict(body,description='😃'*550)).status_code==422
+        uid=c.post('/api/upload',json=body).json()['id']
         url='/api/upload/'+uid
         c.put(url+'?start=0',content=raw[:-3]).raise_for_status()
         assert c.put(url+'?start=1048576',content=raw[-3:]).json()['ready']
         assert 'file_id' not in c.get('/api/files').text
-        c.patch('/api/files/'+uid,json={'name':'new.bin'}).raise_for_status()
+        c.patch('/api/files/'+uid,json={'name':'new.bin','description':'تازه','tags':'گزارش'}).raise_for_status()
         assert c.get('/api/download/'+uid).content==raw
         assert c.get('/api/download/'+uid,headers={'Range':'bytes=1048575-1048577'}).content==b'aen'
         assert c.post('/api/recover').status_code==409

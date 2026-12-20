@@ -43,14 +43,47 @@ def folder(value):
     return '/'.join(valid_name(x) for x in value.strip('/').split('/') if x)
 
 
+def annotations(values):
+    def field(key):
+        value=values.get(key,'')
+        if not isinstance(value,str) or len(value)>1024 or re.search(r'[\x00-\x08\x0b\x0c\x0e-\x1f]',value):
+            raise HTTPException(422,'متن کپشن نامعتبر یا بیش از حد طولانی است')
+        return value.replace('\r\n','\n').replace('\r','\n').strip()
+    tags=[]
+    for word in re.split(r'[\s,،#]+',field('tags')):
+        if not word:
+            continue
+        word=word.replace('\u200c','_')
+        if not re.fullmatch(r'\w+',word):
+            raise HTTPException(422,'در هشتگ فقط از حروف، عدد و زیرخط استفاده کن')
+        if '#'+word not in tags:
+            tags.append('#'+word)
+    return dict(title=field('title'),description=field('description'),tags=' '.join(tags))
+
+
 def caption(f,n):
-    meta = {k:f[k] for k in ('id','name','path','size','created')}
-    meta.update(part=n,count=f['count'])
-    path = '/'.join(filter(None,[f['path'],f['name']]))
-    text = prefix + path + '\n' + json.dumps(meta,ensure_ascii=False,separators=(',',':'))
+    title,description,tags=(f.get(k,'') for k in ('title','description','tags'))
+    path='/'.join(filter(None,[f['path'],f['name']]))
+    part=f" · بخش {n} از {f['count']}" if f['count']>1 else ''
+    header=(title+'\n' if title else '')+path+part
+    text='\n\n'.join(filter(None,[header,description,tags]))
+    if f.get('mode')!='bot':
+        meta={k:f[k] for k in ('id','name','path','size','created')}
+        meta.update(part=n,count=f['count'],lengths=[len(title),len(description),len(tags)])
+        text=prefix+text+'\n'+json.dumps(meta,ensure_ascii=False,separators=(',',':'))
     if len(text.encode('utf-16-le'))>2048:
-        raise HTTPException(422,'نام یا مسیر را کوتاه‌تر کن')
+        raise HTTPException(422,'کپشن تلگرام طولانی است، نام، مسیر یا توضیحات را کوتاه‌تر کن')
     return text
+
+
+def recovered_annotations(text,meta):
+    title,description,tags=meta.get('lengths',[0,0,0])
+    if not all(type(n)==int and 0<=n<=1024 for n in (title,description,tags)):
+        raise ValueError()
+    body=text[len(prefix):].rsplit('\n',1)[0]
+    content=body[:-tags-2] if tags else body
+    return annotations(dict(title=body[:title],description=content[-description:] if description else '',
+                            tags=body[-tags:] if tags else ''))
 
 
 def install(app, require, data, read, write, limited):
@@ -141,7 +174,8 @@ def install(app, require, data, read, write, limited):
                    size=x['size'],created=int(time.time()),parts=[],ready=False,
                    original=valid_name(x.get('original',x.get('name'))),modified=x.get('modified'),
                    favorite=False,trash=False,partSize=part_size,count=(x['size']+part_size-1)//part_size)
-            caption(f,1)
+            f.update(annotations(x))
+            caption(f,f['count'])
             include(info,f['path'])
             info['files'][uid]=f
             write(v,info)
@@ -192,10 +226,12 @@ def install(app, require, data, read, write, limited):
             for k in ('favorite','trash'):
                 if k in x:
                     f[k]=bool(x[k])
-            if 'name' in x or 'path' in x:
+            if any(k in x for k in ('name','path','title','description','tags')):
                 check_mode(f)
                 f['name']=valid_name(x.get('name',f['name']))
                 f['path']=folder(x.get('path',f['path']))
+                f.update(annotations(f | x))
+                caption(f,f['count'])
                 include(info,f['path'])
                 await connect()
                 for n,p in enumerate(f['parts'],1):
@@ -291,7 +327,7 @@ def install(app, require, data, read, write, limited):
                 if not msg.document or not text.startswith(prefix):
                     continue
                 try:
-                    meta=json.loads(text.splitlines()[-1])
+                    meta=json.loads(text.rsplit('\n',1)[-1])
                     uid=meta['id']
                     if not re.fullmatch('[a-f0-9]{32}',uid) or uid in info['files']:
                         continue
@@ -300,7 +336,7 @@ def install(app, require, data, read, write, limited):
                     if not 1<=meta['part']<=meta['count']<=1000:
                         continue
                     item=found.setdefault(uid,dict(id=uid,name=valid_name(meta['name']),path=folder(meta['path']),
-                         created=meta['created'],size=meta['size'],count=meta['count'],parts={},ready=True,trash=False,favorite=False))
+                         created=meta['created'],size=meta['size'],count=meta['count'],parts={},ready=True,trash=False,favorite=False,**recovered_annotations(text,meta)))
                     item['parts'].setdefault(meta['part'],{'message':msg.id,'bytes':msg.document.size})
                 except (KeyError,ValueError,TypeError,HTTPException):
                     continue
