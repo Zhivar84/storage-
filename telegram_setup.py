@@ -1,3 +1,4 @@
+from connection import telegram_proxy
 import os
 import asyncio
 from pathlib import Path
@@ -9,14 +10,15 @@ from telethon.tl.types import Channel
 async def main():
     os.umask(0o077)
     os.chdir(Path(__file__).resolve().parent)
-    load_dotenv('.env', interpolate=False)
+    config=os.getenv('TELEGRAM_ENV','.env')
+    load_dotenv(config, interpolate=False)
     directory = Path(os.getenv('DATA_DIR','data'))
     directory.mkdir(exist_ok=True, parents=True, mode=0o700)
     def ask(key, prompt):
         return os.getenv(key) or getpass(prompt).strip()
     app_id = int(ask('TELEGRAM_API_ID','API ID: '))
     secret = ask('TELEGRAM_API_HASH','API hash: ')
-    client = TelegramClient(str(directory/'telegram'), app_id, secret)
+    client = TelegramClient(str(directory/'telegram'), app_id, secret, proxy=telegram_proxy())
     try:
         await client.start(phone=lambda: ask('TELEGRAM_PHONE','Phone (+country code): '),
                            code_callback=lambda: getpass('Telegram login code: '),
@@ -31,7 +33,7 @@ async def main():
         if choice not in choices:
             raise SystemExit('Choose a private channel with posting rights')
         for k,v in [('TELEGRAM_API_ID',str(app_id)),('TELEGRAM_API_HASH',secret),('TELEGRAM_CHANNEL_ID',choice)]:
-            set_key('.env',k,v)
+            set_key(config,k,v)
         print('Configured:',choices[choice])
     finally:
         await client.disconnect()

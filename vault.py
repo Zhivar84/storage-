@@ -10,6 +10,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from telethon import TelegramClient, errors
+from connection import telegram_proxy
 from telethon.tl.types import Channel
 
 client = peer = None
@@ -66,7 +67,7 @@ def install(app, require, data, read, write, limited):
             raise HTTPException(503,'ابتدا تلگرام را روی سرور تنظیم کن')
         if not client:
             client = TelegramClient(str(data/'telegram'),int(os.environ['TELEGRAM_API_ID']),
-                                    os.environ['TELEGRAM_API_HASH'], flood_sleep_threshold=0)
+                                    os.environ['TELEGRAM_API_HASH'], proxy=telegram_proxy(), flood_sleep_threshold=0)
         if not client.is_connected():
             await client.connect()
         if not await client.is_user_authorized():

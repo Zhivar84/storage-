@@ -23,7 +23,10 @@ DATA.mkdir(mode=0o700, parents=True, exist_ok=True)
 URL = os.getenv('DATABASE_URL')
 ORIGIN = os.getenv('PUBLIC_ORIGIN', '').rstrip('/')
 PASSWORD = os.getenv('PASSWORD_HASH')
-if not PASSWORD:
+HUB_KEY = os.getenv('HUB_KEY')
+if HUB_KEY and (len(HUB_KEY)<32 or not ORIGIN):
+    raise RuntimeError('Invalid hub configuration')
+if not PASSWORD and not HUB_KEY:
     raise RuntimeError('Run python setup.py before starting the server')
 COOKIE = NAME.lower() + '_auth'
 sessions = {}
@@ -81,6 +84,11 @@ app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan
 
 @app.middleware('http')
 async def guard(req: Request, call_next):
+    if HUB_KEY:
+        supplied = req.headers.get('x-hub-key','').encode()
+        if not secrets.compare_digest(supplied, HUB_KEY.encode()) or req.url.path in ('/api/login','/api/logout'):
+            return Response(status_code=403)
+        req.state.hub = True
     if req.method not in ('GET', 'HEAD'):
         origin = req.headers.get('origin')
         if req.headers.get('x-app') != NAME or (origin and origin != (ORIGIN or str(req.base_url).rstrip('/'))):
@@ -93,7 +101,7 @@ async def guard(req: Request, call_next):
 
 
 def logged(req):
-    return sessions.get(req.cookies.get(COOKIE), 0) > time.time()
+    return getattr(req.state, 'hub', False) or sessions.get(req.cookies.get(COOKIE), 0) > time.time()
 
 
 def require(req: Request):
@@ -103,6 +111,8 @@ def require(req: Request):
 
 @app.get('/')
 def home(req: Request):
+    if HUB_KEY:
+        return HTMLResponse((ROOT / 'index.html').read_text().replace('<html ', '<html data-server data-hub ', 1))
     if logged(req):
         return FileResponse(ROOT / 'index.html')
     return HTMLResponse((ROOT / 'login.html').read_text().replace('APPNAME', NAME))
@@ -150,6 +160,8 @@ async def limited(req, limit):
 
 
 if NAME == 'Storage':
+    if os.getenv("TELEGRAM_ENV"):
+        load_dotenv(os.environ["TELEGRAM_ENV"],interpolate=False)
     import vault
     vault.install(app, require, DATA, read_state, write_state, limited)
 else:

@@ -1,3 +1,11 @@
+if(document.documentElement.hasAttribute('data-hub')){
+ const homeLink=document.createElement('a')
+ homeLink.href='/'
+ homeLink.textContent='برگشت به خانه'
+ homeLink.style.cssText='color:inherit;text-decoration:none;font-size:12px;padding:8px;white-space:nowrap'
+ const attach=()=>{const el=document.querySelector('.brand');if(el&&!el.contains(homeLink))el.append(homeLink)}
+ new MutationObserver(attach).observe(document.getElementById('head'),{childList:true})
+}
 const $=id=>document.getElementById(id), I=k=>icons[k], fa=s=>String(s).replace(/\d/g,d=>'۰۱۲۳۴۵۶۷۸۹'[d]),esc=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;')
 const B=(fn,label='',icon='',cls='',hint=label)=>`<button type="button" class="${cls}" onclick="${fn}" aria-label="${hint}" title="${hint}">${icon?I(icon):''}${label}</button>`
 const modal=$('modal'),row=(a,b='')=>`<div class="row">${a}${b}</div>`,flex=(...args)=>`<div class="flex">${args.join('')}</div>`
@@ -8,7 +16,7 @@ let page=0,path='',query='',store={files:[],folders:[]},queue=[],running=false,d
 const size=n=>{let i=Math.min(4,Math.floor(Math.log(Math.max(1,n))/Math.log(1024)));return `<bdi>${(n/1024**i).toLocaleString('fa-IR',{maximumFractionDigits:2})} ${['B','KB','MB','GB','TB'][i]}</bdi>`}
 function notify(text){let el=modal.open?$('dialogError'):$('toast');if(!el)el=$('toast');el.hidden=false;el.textContent=text;clearTimeout(timer);timer=setTimeout(()=>el.hidden=true,5500)}
 async function api(url,method='GET',body){
- const res=await fetch('/api/'+url,{method,headers:{'X-App':'Storage'},body:body instanceof Blob?body:JSON.stringify(body)})
+ const res=await fetch('./api/'+url,{method,headers:{'X-App':'Storage'},body:body instanceof Blob?body:JSON.stringify(body)})
  if(res.status===401){location.reload();throw Error('دوباره وارد شو')}
  if(!res.ok){const obj=await res.json().catch(()=>({}));throw Error(typeof obj.detail==='string'&&obj.detail!=='Internal Server Error'?obj.detail:'ارتباط با تلگرام یا سرور برقرار نشد')}
  return res.status===204?null:res.json()
@@ -60,7 +68,7 @@ function render(){
 }
 function parentFolder(){go(1,path.split('/').slice(0,-1).join('/'))}
 async function recover(){notify('در حال بررسی کانال…');let x=await api('recover','POST');await refresh();notify(fa(x.added)+' فایل بازیابی شد')}
-function getFile(i){let f=store.files[i];downloads.unshift(f.id);let a=document.createElement('a');a.href='/api/download/'+f.id;a.download=f.name;a.click()}
+function getFile(i){let f=store.files[i];downloads.unshift(f.id);let a=document.createElement('a');a.href='./api/download/'+f.id;a.download=f.name;a.click()}
 async function patch(i,x){await api('files/'+store.files[i].id,'PATCH',x);modal.close();await refresh()}
 function form(title,html,fn){pop(title,'<form id="edit">'+html+'<p class="danger" id="dialogError"></p><button class="primary">ذخیره</button></form>');$('edit').onsubmit=async e=>{e.preventDefault();await fn(Object.fromEntries(new FormData(e.target)));modal.close()}}
 function newFolder(){form('پوشه جدید',`<label>مسیر پوشه<input required autofocus name="path" value="${esc(path?path+'/':'')}" placeholder="اسناد/شخصی"></label>`,async x=>{await api('folder','POST',x);await refresh();go(1,x.path.split('/').map(y=>y.trim()).filter(Boolean).join('/'))})}
