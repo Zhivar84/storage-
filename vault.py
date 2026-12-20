@@ -97,8 +97,8 @@ def install(app, require, data, read, write, limited):
 
     @router.get('/files')
     def listing():
-        _,info=state()
-        return {'configured':configured,'folders':info['folders'],'files':[
+        revision,info=state()
+        return {'revision':revision,'configured':configured,'folders':info['folders'],'files':[
             dict(f,offset=f['size'] if f['ready'] else offset(f)) for f in info['files'].values()
         ],'channel':channel if configured else None}
 

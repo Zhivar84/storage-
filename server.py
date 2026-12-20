@@ -1,4 +1,5 @@
 import os
+import html
 import json
 import time
 import secrets
@@ -109,10 +110,20 @@ def require(req: Request):
         raise HTTPException(401)
 
 
+@app.get('/api/version', dependencies=[Depends(require)])
+def version():
+    with database() as sql:
+        rev = sql('SELECT rev FROM personal_apps WHERE app=?', (NAME,)).fetchone()[0]
+    return dict(release=os.getenv('HUB_RELEASE','local'),owner=True,revision=rev)
+
+
 @app.get('/')
 def home(req: Request):
     if HUB_KEY:
-        return HTMLResponse((ROOT / 'index.html').read_text().replace('<html ', '<html data-server data-hub ', 1))
+        release = html.escape(os.getenv('HUB_RELEASE','local'), quote=True)
+        page = (ROOT / 'index.html').read_text().replace('<html ', '<html data-server data-hub ', 1)
+        marker = f'<meta name="hub-release" content="{release}"><script defer src="/install.js"></script>'
+        return HTMLResponse(page.replace('<title>',marker+'<title>',1))
     if logged(req):
         return FileResponse(ROOT / 'index.html')
     return HTMLResponse((ROOT / 'login.html').read_text().replace('APPNAME', NAME))

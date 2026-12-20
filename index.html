@@ -318,10 +318,22 @@ document.body.insertAdjacentHTML('beforeend','<input hidden type="file" id="pick
 $('pick').onchange=e=>{add(e.target.files);e.target.value=''}
 document.ondragover=e=>e.preventDefault()
 document.ondrop=e=>{e.preventDefault();if(!modal.open&&e.dataTransfer.files.length)add(e.dataTransfer.files)}
-window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
+window.addEventListener('pageshow',e=>{if(!document.documentElement.hasAttribute('data-hub')&&e.persisted&&!running)location.reload()})
 window.onbeforeunload=e=>{if(running){e.preventDefault();e.returnValue=''}}
 if(location.protocol==='file:')$('view').textContent='Storage به اجرای سرور نیاز دارد.'
 else refresh()
+
+if(document.documentElement.hasAttribute('data-hub')){
+ window.hubBusy=()=>running||modal.open
+ window.hubSync=async revision=>{
+   if(window.hubBusy()||revision===store.revision||document.activeElement?.matches('input'))return
+   const next=await api('files')
+   if(window.hubBusy()||document.activeElement?.matches('input')||next.revision<=store.revision)return
+   store=next
+   store.files.sort((a,b)=>b.created-a.created)
+   render()
+ }
+}
 </script><!--Copyright 2015 The Vazirmatn Project Authors (https://github.com/rastikerdar/vazirmatn)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
